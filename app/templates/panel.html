@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <title>Sincronizador CRM &lt;-&gt; Google Sheet</title>
+    <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+    <header>
+        <h1>Sincronizador CRM &lt;-&gt; Google Sheet (Mock)</h1>
+        <p class="sub">Pipedrive simulado + Google Sheet simulada | Sincronización cada {{ intervalo }} minutos</p>
+    </header>
+
+    <section class="kpis">
+        <div class="kpi">
+            <div class="kpi-label">Última sincronización</div>
+            <div class="kpi-value">
+                {% if ultima %}
+                    {{ ultima.timestamp }}
+                {% else %}
+                    -
+                {% endif %}
+            </div>
+            {% if ultima %}
+            <div class="kpi-extra">
+                Origen: {{ ultima.origen }} | {{ ultima.duracion_ms }} ms
+            </div>
+            {% endif %}
+        </div>
+        <div class="kpi">
+            <div class="kpi-label">Cambios última sync</div>
+            <div class="kpi-value">{{ ultima.total_cambios if ultima else 0 }}</div>
+            <div class="kpi-extra">
+                Conflictos: {{ ultima.total_conflictos if ultima else 0 }}
+            </div>
+        </div>
+        <div class="kpi">
+            <div class="kpi-label">Estado</div>
+            <div class="kpi-value {{ 'ok' if (ultima and ultima.estado == 'ok') else 'error' }}">
+                {{ ultima.estado if ultima else 'sin datos' }}
+            </div>
+            <div class="kpi-extra">
+                Errores: {{ ultima.total_errores if ultima else 0 }}
+            </div>
+        </div>
+        <div class="kpi">
+            <div class="kpi-label">Total deals</div>
+            <div class="kpi-value">{{ deals|length }}</div>
+            <div class="kpi-extra">Valor total: {{ total_clp|clp }}</div>
+        </div>
+    </section>
+
+    <section class="actions">
+        <form action="/ui/sync" method="post">
+            <button type="submit" class="btn primary">Sincronizar ahora</button>
+        </form>
+        <a class="btn" href="/docs" target="_blank">Ver API docs</a>
+    </section>
+
+    <section class="pipeline">
+        <h2>Resumen pipeline</h2>
+        <div class="stages">
+            {% for etapa in etapas %}
+            <div class="stage">
+                <div class="stage-name">{{ etapa }}</div>
+                <div class="stage-count">{{ resumen_etapas[etapa] }}</div>
+            </div>
+            {% endfor %}
+        </div>
+    </section>
+
+    <section class="grid-2">
+        <div>
+            <h2>Nuevo deal (CRM)</h2>
+            <form action="/ui/deals/nuevo" method="post" class="form-compact">
+                <input name="titulo" placeholder="Título" required>
+                <input name="empresa" placeholder="Empresa" required>
+                <input name="contacto" placeholder="Contacto" required>
+                <input name="email" placeholder="Email" type="email" required>
+                <input name="telefono" placeholder="Teléfono" required>
+                <input name="monto_clp" placeholder="Monto CLP" type="number" min="0" required>
+                <select name="etapa" required>
+                    {% for etapa in etapas %}
+                    <option value="{{ etapa }}">{{ etapa }}</option>
+                    {% endfor %}
+                </select>
+                <input name="probabilidad" placeholder="Probabilidad %" type="number" min="0" max="100" required>
+                <input name="fecha_cierre" placeholder="Fecha cierre (YYYY-MM-DD)" type="date" required>
+                <button type="submit" class="btn primary">Crear deal</button>
+            </form>
+        </div>
+        <div>
+            <h2>Errores recientes</h2>
+            {% if errores_recientes %}
+            <ul class="errores">
+                {% for e in errores_recientes %}
+                <li>
+                    <strong>{{ e.timestamp }}</strong> ({{ e.origen }})
+                    <ul>
+                        {% for err in e.errores %}
+                        <li>{{ err }}</li>
+                        {% endfor %}
+                    </ul>
+                </li>
+                {% endfor %}
+            </ul>
+            {% else %}
+            <p class="ok">Sin errores registrados.</p>
+            {% endif %}
+        </div>
+    </section>
+
+    <section>
+        <h2>Historial de sincronizaciones (últimas 20)</h2>
+        <table>
+            <thead>
+                <tr>
+                    <th>Timestamp</th>
+                    <th>Origen</th>
+                    <th>Cambios</th>
+                    <th>Conflictos</th>
+                    <th>Errores</th>
+                    <th>Duración</th>
+                    <th>Estado</th>
+                    <th>Detalle</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for entry in log %}
+                <tr>
+                    <td>{{ entry.timestamp }}</td>
+                    <td>{{ entry.origen }}</td>
+                    <td>{{ entry.total_cambios }}</td>
+                    <td>{{ entry.total_conflictos }}</td>
+                    <td>{{ entry.total_errores }}</td>
+                    <td>{{ entry.duracion_ms }} ms</td>
+                    <td class="{{ 'ok' if entry.estado == 'ok' else 'error' }}">{{ entry.estado }}</td>
+                    <td>
+                        {% if entry.cambios %}
+                        <details>
+                            <summary>{{ entry.cambios|length }} cambios</summary>
+                            <ul class="cambios">
+                            {% for c in entry.cambios[:20] %}
+                                <li>[{{ c.direccion }}] {{ c.detalle }}</li>
+                            {% endfor %}
+                            {% if entry.cambios|length > 20 %}
+                                <li>... y {{ entry.cambios|length - 20 }} más</li>
+                            {% endif %}
+                            </ul>
+                        </details>
+                        {% else %}
+                        <span class="muted">Sin cambios</span>
+                        {% endif %}
+                    </td>
+                </tr>
+                {% else %}
+                <tr><td colspan="8" class="muted">Aún no hay sincronizaciones.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </section>
+
+    <section>
+        <h2>Deals del CRM ({{ deals|length }})</h2>
+        <div class="table-scroll">
+        <table>
+            <thead>
+                <tr>
+                    <th>ID</th>
+                    <th>Título</th>
+                    <th>Empresa</th>
+                    <th>Contacto</th>
+                    <th>Monto CLP</th>
+                    <th>Etapa</th>
+                    <th>Prob.</th>
+                    <th>Cierre</th>
+                    <th>Actualizado</th>
+                    <th>Editar</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for d in deals %}
+                <tr>
+                    <td>{{ d.id }}</td>
+                    <td>{{ d.titulo }}</td>
+                    <td>{{ d.empresa }}</td>
+                    <td>{{ d.contacto }}<br><small class="muted">{{ d.email }}</small></td>
+                    <td class="right">{{ d.monto_clp|clp }}</td>
+                    <td>{{ d.etapa }}</td>
+                    <td class="right">{{ d.probabilidad }}%</td>
+                    <td>{{ d.fecha_cierre }}</td>
+                    <td><small class="muted">{{ d.updated_at }}</small></td>
+                    <td>
+                        <details>
+                            <summary>Editar</summary>
+                            <form action="/ui/deals/{{ d.id }}/editar" method="post" class="form-compact">
+                                <input name="titulo" value="{{ d.titulo }}" required>
+                                <input name="empresa" value="{{ d.empresa }}" required>
+                                <input name="contacto" value="{{ d.contacto }}" required>
+                                <input name="email" value="{{ d.email }}" required>
+                                <input name="telefono" value="{{ d.telefono }}" required>
+                                <input name="monto_clp" value="{{ d.monto_clp }}" type="number" min="0" required>
+                                <select name="etapa" required>
+                                    {% for etapa in etapas %}
+                                    <option value="{{ etapa }}" {% if etapa == d.etapa %}selected{% endif %}>{{ etapa }}</option>
+                                    {% endfor %}
+                                </select>
+                                <input name="probabilidad" value="{{ d.probabilidad }}" type="number" min="0" max="100" required>
+                                <input name="fecha_cierre" value="{{ d.fecha_cierre }}" type="date" required>
+                                <button type="submit" class="btn">Guardar</button>
+                            </form>
+                        </details>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+        </div>
+    </section>
+
+    <section>
+        <h2>Google Sheet simulada ({{ sheet|length }})</h2>
+        <div class="table-scroll">
+        <table>
+            <thead>
+                <tr>
+                    <th>ID</th>
+                    <th>Título</th>
+                    <th>Empresa</th>
+                    <th>Contacto</th>
+                    <th>Monto CLP</th>
+                    <th>Etapa</th>
+                    <th>Prob.</th>
+                    <th>Cierre</th>
+                    <th>Actualizado</th>
+                    <th>Editar fila</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for r in sheet %}
+                <tr>
+                    <td>{{ r.id }}</td>
+                    <td>{{ r.titulo }}</td>
+                    <td>{{ r.empresa }}</td>
+                    <td>{{ r.contacto }}<br><small class="muted">{{ r.email }}</small></td>
+                    <td class="right">{{ r.monto_clp|clp }}</td>
+                    <td>{{ r.etapa }}</td>
+                    <td class="right">{{ r.probabilidad }}%</td>
+                    <td>{{ r.fecha_cierre }}</td>
+                    <td><small class="muted">{{ r.updated_at }}</small></td>
+                    <td>
+                        <details>
+                            <summary>Editar</summary>
+                            <form action="/ui/sheet/{{ r.id }}/editar" method="post" class="form-compact">
+                                <input name="titulo" value="{{ r.titulo }}" required>
+                                <input name="empresa" value="{{ r.empresa }}" required>
+                                <input name="contacto" value="{{ r.contacto }}" required>
+                                <input name="email" value="{{ r.email }}" required>
+                                <input name="telefono" value="{{ r.telefono }}" required>
+                                <input name="monto_clp" value="{{ r.monto_clp }}" type="number" min="0" required>
+                                <select name="etapa" required>
+                                    {% for etapa in etapas %}
+                                    <option value="{{ etapa }}" {% if etapa == r.etapa %}selected{% endif %}>{{ etapa }}</option>
+                                    {% endfor %}
+                                </select>
+                                <input name="probabilidad" value="{{ r.probabilidad }}" type="number" min="0" max="100" required>
+                                <input name="fecha_cierre" value="{{ r.fecha_cierre }}" type="date" required>
+                                <button type="submit" class="btn">Guardar</button>
+                            </form>
+                        </details>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+        </div>
+    </section>
+
+    <footer>
+        <p>Autor: Hector Riquelme (GitHub: HectorRiquelme)</p>
+    </footer>
+</body>
+</html>

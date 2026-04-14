@@ -1,0 +1,14 @@
+[
+  {
+    "timestamp": "2026-04-14T13:24:55",
+    "origen": "startup",
+    "duracion_ms": 20,
+    "total_cambios": 0,
+    "total_conflictos": 0,
+    "total_errores": 0,
+    "cambios": [],
+    "conflictos": [],
+    "errores": [],
+    "estado": "ok"
+  }
+]
