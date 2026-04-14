@@ -2,6 +2,11 @@
 
 Servicio de sincronización bidireccional entre un CRM simulado (tipo Pipedrive) y una "Google Sheet" simulada (archivo CSV local). Construido con Python + FastAPI.
 
+
+## Pantallas
+
+![pipedrive-panel](docs/screenshots/pipedrive-panel.png)
+
 ## Autor
 
 - Hector Riquelme (GitHub: HectorRiquelme)
